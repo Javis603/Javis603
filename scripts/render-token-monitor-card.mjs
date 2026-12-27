@@ -2,8 +2,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 
-const ENDPOINT = process.env.TOKEN_MONITOR_PUBLIC_STATS_URL
-  || 'https://token-monitor-hub.javis603.workers.dev/api/public/stats';
+const ENDPOINT = process.env.TOKEN_MONITOR_PROFILE_URL
+  || 'https://leaderboard.javis-ai.com/v1/profiles/81982673';
 const OUTPUT_DIR = process.env.TOKEN_MONITOR_CARD_DIR
   || path.join(process.cwd(), 'assets');
 const FONTS = JSON.parse(await readFile(
@@ -39,17 +39,21 @@ function escapeXml(value) {
     .replaceAll('"', '&quot;');
 }
 
-function normalizeStats(data) {
-  const periods = data?.periods || {};
-  const summary = data?.historyPreview?.summary || {};
-  const daily = Array.isArray(data?.historyPreview?.daily) ? data.historyPreview.daily : [];
-  return {
-    totalTokens: periods.allTime?.totalTokens ?? summary.totalTokens,
-    currentStreak: summary.currentStreak,
-    daily: daily
-      .map((d) => Number(d?.tokens))
-      .filter((n) => Number.isFinite(n) && n >= 0),
-  };
+function normalizeStats({ totals, streak, today, days }) {
+  if (!Number.isSafeInteger(totals?.tokens) || totals.tokens < 0 ||
+      !Number.isSafeInteger(streak?.current) || streak.current < 0 ||
+      !Array.isArray(days) || !/^\d{4}-\d{2}-\d{2}$/.test(today)) {
+    throw new Error('Invalid leaderboard profile');
+  }
+
+  // The leaderboard omits inactive days. Anchor the chart to the profile's local date.
+  const byDate = new Map(days);
+  const end = Date.parse(today);
+  const daily = Array.from({ length: 30 }, (_, i) => {
+    const date = new Date(end - (29 - i) * 86400000).toISOString().slice(0, 10);
+    return byDate.get(date) ?? 0;
+  });
+  return { totalTokens: totals.tokens, currentStreak: streak.current, daily };
 }
 
 function exactNumber(value) {
